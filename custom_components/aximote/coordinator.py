@@ -21,7 +21,13 @@ from .api import (
     AximoteProRequiredError,
     AximoteRateLimitedError,
 )
-from .const import AUX_POLL_INTERVAL_SEC, DOMAIN, SCAN_INTERVAL_SEC
+from .const import (
+    AUX_POLL_INTERVAL_SEC,
+    DOMAIN,
+    FAST_SCAN_INTERVAL_SEC,
+    FAST_SCAN_MAX_VEHICLES,
+    SCAN_INTERVAL_SEC,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -111,6 +117,7 @@ class AximoteDataUpdateCoordinator(DataUpdateCoordinator[AximoteCoordinatorData]
 
             me = await self.client.async_me()
 
+            self._set_interval(vehicles, states)
             return AximoteCoordinatorData(
                 me=me,
                 vehicles=vehicles,
@@ -128,3 +135,21 @@ class AximoteDataUpdateCoordinator(DataUpdateCoordinator[AximoteCoordinatorData]
             raise UpdateFailed(f"API error: {err}") from err
         except TimeoutError as err:
             raise UpdateFailed("Request timed out") from err
+
+    def _set_interval(
+        self,
+        vehicles: list[dict[str, Any]],
+        states: dict[str, dict[str, Any]],
+    ) -> None:
+        """Poll every minute while a car charges or drives, within the API's state budget."""
+        busy = any(
+            isinstance(st, dict)
+            and (st.get("charging") is True or st.get("onTrip") is True)
+            for st in states.values()
+        )
+        fast = busy and len(vehicles) <= FAST_SCAN_MAX_VEHICLES
+        seconds = FAST_SCAN_INTERVAL_SEC if fast else SCAN_INTERVAL_SEC
+        interval = timedelta(seconds=seconds)
+        if self.update_interval != interval:
+            _LOGGER.debug("Aximote poll interval now %s s", seconds)
+            self.update_interval = interval

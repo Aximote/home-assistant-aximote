@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
-from .entity import AximoteEntity
+from .entity import AximoteEntity, applies_to, remove_entities
 
 
 class AximoteBinarySensor(AximoteEntity, BinarySensorEntity):
@@ -36,10 +36,13 @@ class AximoteBinarySensor(AximoteEntity, BinarySensorEntity):
         st = self._state_dict()
         if st is None:
             return None
-        if self.entity_description.key == "on_trip":
+        key = self.entity_description.key
+        if key == "on_trip":
             val = st.get("onTrip")
-        elif self.entity_description.key == "ignition_on":
+        elif key == "ignition_on":
             val = st.get("ignitionOn")
+        elif key == "charging":
+            val = st.get("charging")
         else:
             return None
         if val is None:
@@ -65,22 +68,36 @@ async def async_setup_entry(
             translation_key="ignition_on",
             device_class=BinarySensorDeviceClass.POWER,
         ),
+        BinarySensorEntityDescription(
+            key="charging",
+            translation_key="charging",
+            device_class=BinarySensorDeviceClass.BATTERY_CHARGING,
+        ),
     )
     added: set[str] = set()
+    removed: set[str] = set()
 
     def _add_for_current_data() -> None:
         prefix = entry.unique_id or entry.entry_id
         new_entities: list[AximoteBinarySensor] = []
+        unused: list[str] = []
         for vehicle in coordinator.data.vehicles:
             vid = str(vehicle["id"])
             for desc in descriptions:
                 uid = f"{prefix}_{vid}_{desc.key}"
                 if uid in added:
                     continue
+                if not applies_to(vehicle, desc.key):
+                    if uid not in removed:
+                        removed.add(uid)
+                        unused.append(uid)
+                    continue
                 added.add(uid)
                 new_entities.append(
                     AximoteBinarySensor(coordinator, prefix, vid, desc),
                 )
+        if unused:
+            remove_entities(hass, "binary_sensor", unused)
         if new_entities:
             async_add_entities(new_entities)
 
