@@ -11,14 +11,26 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfLength, UnitOfSpeed, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    UnitOfLength,
+    UnitOfPower,
+    UnitOfSpeed,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .entity import AximoteEntity
+from .entity import (
+    AximoteEntity,
+    applies_to,
+    remove_entities,
+    vehicle_make_name,
+    vehicle_model_name,
+)
 
 
 def _num(val: Any) -> float | None:
@@ -94,11 +106,18 @@ class AximoteSensor(AximoteEntity, SensorEntity):
             if not st:
                 return None
             return st.get("currentTripId")
+        if key == "charging_power_kw":
+            return _num(st.get("chargePowerKw")) if st else None
+        if key == "charge_time_remaining_min":
+            if not st:
+                return None
+            minutes = st.get("chargeTimeRemainingMin")
+            return int(minutes) if minutes is not None else None
 
         if key == "make":
-            return v.get("make") if v else None
+            return vehicle_make_name(v)
         if key == "model":
-            return v.get("model") if v else None
+            return vehicle_model_name(v)
         if key == "year":
             y = v.get("year") if v else None
             return int(y) if y is not None else None
@@ -172,6 +191,10 @@ class AximoteSensor(AximoteEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         key = self.entity_description.key
+        if key in ("make", "model"):
+            v = self._vehicle_dict()
+            code = v.get(key) if v else None
+            return {"code": code} if code is not None else {}
         if key != "last_refuel_cost":
             return {}
         ref = self.coordinator.data.last_refuels.get(self.vehicle_id)
@@ -193,7 +216,22 @@ SENSOR_DESCRIPTIONS: tuple[SensorEntityDescription, ...] = (
         translation_key="battery_level_pct",
         device_class=SensorDeviceClass.BATTERY,
         native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
+    ),
+    SensorEntityDescription(
+        key="charging_power_kw",
+        translation_key="charging_power_kw",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+    ),
+    SensorEntityDescription(
+        key="charge_time_remaining_min",
+        translation_key="charge_time_remaining_min",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
     ),
     SensorEntityDescription(
         key="range_km",
@@ -402,18 +440,27 @@ async def async_setup_entry(
     """Set up sensors."""
     coordinator = hass.data[DOMAIN][entry.entry_id]
     added: set[str] = set()
+    removed: set[str] = set()
 
     def _add_for_current_data() -> None:
         prefix = entry.unique_id or entry.entry_id
         new_entities: list[AximoteSensor] = []
+        unused: list[str] = []
         for vehicle in coordinator.data.vehicles:
             vid = str(vehicle["id"])
             for desc in SENSOR_DESCRIPTIONS:
                 uid = f"{prefix}_{vid}_{desc.key}"
                 if uid in added:
                     continue
+                if not applies_to(vehicle, desc.key):
+                    if uid not in removed:
+                        removed.add(uid)
+                        unused.append(uid)
+                    continue
                 added.add(uid)
                 new_entities.append(AximoteSensor(coordinator, prefix, vid, desc))
+        if unused:
+            remove_entities(hass, "sensor", unused)
         if new_entities:
             async_add_entities(new_entities)
 

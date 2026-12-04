@@ -49,15 +49,33 @@ The integration **always** uses the production API base URL **`https://api.aximo
 
 ## Entities
 
-For each vehicle, the integration creates:
+Each vehicle is a **device** named like in the Aximote app (for example *Cupra Born*), with the car's brand as manufacturer and its model name as model.
 
-- **Device tracker** — GPS from the latest vehicle state (when location is available).
-- **Binary sensors** — on trip, ignition (when reported).
-- **Sensors** — fuel level %, battery %, range, odometer, speed, bearing, capture time, current trip id, vehicle profile fields (make, model, year, capacities, etc.), last trip metrics, last refuel/charge metrics.
+The integration creates only entities that fit the car's fuel type: no fuel sensors on a battery-electric car, no battery or charging sensors on a fuel-only car. Plug-in and full hybrids get both. If the fuel type is unknown, everything is created.
 
-If the API returns **no vehicles** for your account, the integration stays healthy but **no devices** are created until at least one vehicle exists.
+- **Device tracker**: GPS position from the latest vehicle state.
+- **Binary sensors**: on trip, ignition, charging (electric cars).
+- **Sensors**:
+  - live: fuel level %, battery %, range, odometer, speed, bearing, state capture time, current trip id
+  - charging (electric cars): charging power (kW), charging time remaining (min)
+  - vehicle profile: make, model (raw head-unit codes such as `CU` / `CU310` are in the `code` attribute), year, fuel type, tank and battery capacity
+  - last trip and last refuel/charge metrics
 
-`null` values from the API show as **unavailable** for that update (no fake zeros).
+`null` values from the API show as **unknown** (no fake zeros).
+
+### What the values mean
+
+- **Ignition** is on only while the car reports ON or START. Most cars stop sending data before they report OFF, so once the last trip has ended a leftover ON reads as off, and speed reads 0.
+- **Charging power** and **charging time remaining** are the values the Aximote app shows on its home screen, mostly from the car maker's cloud.
+- **Battery capacity** is the nominal pack capacity your car's head unit reports (Android Automotive `INFO_EV_BATTERY_CAPACITY`), unless you set your own capacity in the Aximote app.
+
+### Update timing
+
+The integration polls every 3 minutes and every minute while a car is charging or on a trip (accounts with up to 4 cars, to stay inside the API limit). Fresh data can still lag: while charging, most head units sleep, so values come from the car maker's cloud. Some cars report there only once per 1 % of charge, about every 20 minutes on a slow AC charger.
+
+### Upgrading from 0.1.x
+
+Entity IDs keep their old names (for example `sensor.cu_cu310_battery_level`), while new entities use the new device name. To rename them all, open the device in Home Assistant and use **Recreate entity IDs**. Fuel or battery entities that do not fit the car are removed on the first start of 0.2.0.
 
 ## Troubleshooting
 

@@ -32,7 +32,8 @@
   "entity": {
     "binary_sensor": {
       "on_trip": { "name": "On trip" },
-      "ignition_on": { "name": "Ignition" }
+      "ignition_on": { "name": "Ignition" },
+      "charging": { "name": "Charging" }
     },
     "device_tracker": {
       "vehicle_location": { "name": "Location" }
@@ -40,6 +41,8 @@
     "sensor": {
       "fuel_level_pct": { "name": "Fuel level" },
       "battery_level_pct": { "name": "Battery level" },
+      "charging_power_kw": { "name": "Charging power" },
+      "charge_time_remaining_min": { "name": "Charging time remaining" },
       "range_km": { "name": "Range" },
       "odometer_km": { "name": "Odometer" },
       "speed_kmh": { "name": "Speed" },
@@ -47,7 +50,7 @@
       "captured_at": { "name": "State captured at" },
       "current_trip_id": { "name": "Current trip ID" },
       "vehicle_make": { "name": "Make" },
-      "vehicle_model": { "name": "Model (profile)" },
+      "vehicle_model": { "name": "Model" },
       "vehicle_year": { "name": "Year" },
       "fuel_type": { "name": "Fuel type" },
       "fuel_capacity_l": { "name": "Fuel capacity" },
